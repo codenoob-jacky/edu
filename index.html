@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI教育助手</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; background: #f0f2f5; height: 100vh; display: flex; flex-direction: column; }
+    .header { background: #667eea; color: white; padding: 15px 20px; display: flex; align-items: center; gap: 20px; }
+    .header h1 { font-size: 20px; }
+    .tabs { display: flex; gap: 10px; }
+    .tab { padding: 8px 16px; background: rgba(255,255,255,0.2); border-radius: 20px; cursor: pointer; transition: 0.3s; }
+    .tab:hover { background: rgba(255,255,255,0.3); }
+    .tab.active { background: white; color: #667eea; }
+    .container { flex: 1; display: flex; flex-direction: column; max-width: 800px; width: 100%; margin: 0 auto; padding: 20px; }
+    .chat-box { flex: 1; overflow-y: auto; padding: 20px; background: white; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+    .message { margin-bottom: 15px; display: flex; gap: 10px; }
+    .message.user { flex-direction: row-reverse; }
+    .message .avatar { width: 36px; height: 36px; border-radius: 50%; background: #667eea; color: white; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .message.user .avatar { background: #48bb78; }
+    .message .content { max-width: 70%; padding: 12px 16px; border-radius: 12px; background: #f0f2f5; }
+    .message.user .content { background: #667eea; color: white; }
+    .input-area { background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); display: flex; gap: 10px; }
+    .input-area input { flex: 1; padding: 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; }
+    .input-area button { padding: 12px 20px; border: none; border-radius: 8px; cursor: pointer; font-size: 14px; }
+    .btn-primary { background: #667eea; color: white; }
+    .btn-primary:hover { background: #5568d3; }
+    .btn-icon { background: #48bb78; color: white; width: 44px; }
+    .btn-icon:hover { background: #38a169; }
+    .btn-secondary { background: #e2e8f0; color: #4a5568; }
+    .btn-secondary:hover { background: #cbd5e0; }
+    .file-input { display: none; }
+    .homework-form { background: white; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); display: none; }
+    .homework-form.active { display: block; }
+    .homework-form input, .homework-form textarea { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; margin-bottom: 10px; }
+    .homework-form textarea { resize: vertical; min-height: 100px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>🎓 AI教育助手</h1>
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab('speaking')">口语陪练</div>
+      <div class="tab" onclick="switchTab('homework')">作业批改</div>
+    </div>
+  </div>
+
+  <div class="container">
+    <!-- 作业批改表单 -->
+    <div id="homework-form" class="homework-form">
+      <button class="btn-secondary" onclick="document.getElementById('imageInput').click()">📷 拍照上传</button>
+      <input type="file" id="imageInput" class="file-input" accept="image/*" onchange="uploadImage(this)">
+      <input type="text" id="subject" placeholder="科目（例：英语作文）">
+      <input type="text" id="question" placeholder="题目（例：Write about your favorite season）">
+      <textarea id="answer" placeholder="学生答案..."></textarea>
+      <button class="btn-primary" onclick="gradeHomework()">提交批改</button>
+    </div>
+
+    <!-- 聊天框 -->
+    <div class="chat-box" id="chat-box"></div>
+
+    <!-- 输入区 -->
+    <div class="input-area">
+      <input type="text" id="message" placeholder="输入消息..." onkeypress="if(event.key==='Enter') sendMessage()">
+      <button class="btn-icon" id="recordBtn" onclick="toggleRecording()">🎤</button>
+      <button class="btn-primary" onclick="sendMessage()">发送</button>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = 'http://localhost:8000';
+    const userId = 'user_' + Math.random().toString(36).substr(2, 9);
+    let currentTab = 'speaking';
+    let mediaRecorder;
+    let audioChunks = [];
+    let isRecording = false;
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      event.target.classList.add('active');
+      
+      if (tab === 'homework') {
+        document.getElementById('homework-form').classList.add('active');
+        document.getElementById('chat-box').style.display = 'none';
+        document.querySelector('.input-area').style.display = 'none';
+      } else {
+        document.getElementById('homework-form').classList.remove('active');
+        document.getElementById('chat-box').style.display = 'block';
+        document.querySelector('.input-area').style.display = 'flex';
+      }
+    }
+
+    function addMessage(type, text) {
+      const chatBox = document.getElementById('chat-box');
+      const messageDiv = document.createElement('div');
+      messageDiv.className = `message ${type}`;
+      messageDiv.innerHTML = `
+        <div class="avatar">${type === 'user' ? '👤' : '🤖'}</div>
+        <div class="content">${text}</div>
+      `;
+      chatBox.appendChild(messageDiv);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    async function uploadImage(input) {
+      const file = input.files[0];
+      if (!file) return;
+      const formData = new FormData();
+      formData.append('file', file);
+      try {
+        const response = await fetch(`${API_URL}/api/homework/ocr`, { method: 'POST', body: formData });
+        const result = await response.json();
+        if (result.success) {
+          document.getElementById('answer').value = result.data.text;
+          alert('图片识别成功！');
+        }
+      } catch (error) {
+        alert('图片识别失败：' + error.message);
+      }
+    }
+
+    async function gradeHomework() {
+      const subject = document.getElementById('subject').value;
+      const question = document.getElementById('question').value;
+      const answer = document.getElementById('answer').value;
+      if (!subject || !question || !answer) { alert('请填写完整信息'); return; }
+
+      switchTab('speaking');
+      addMessage('user', `请批改我的${subject}作业：\n题目：${question}\n答案：${answer}`);
+
+      const response = await fetch(`${API_URL}/api/homework/grade`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject, question, answer })
+      });
+      const result = await response.json();
+      if (result.success) {
+        const feedback = `📊 批改结果\n\n分数：${result.data.score}/100\n\n✅ 优点：\n${result.data.strengths.join('\n')}\n\n❌ 错误：\n${result.data.errors.map(e => `${e.location}: ${e.correction}`).join('\n')}\n\n💡 建议：\n${result.data.suggestions}\n\n✏️ 修改后：\n${result.data.corrected_text}`;
+        addMessage('ai', feedback.replace(/\n/g, '<br>'));
+      }
+    }
+
+    async function toggleRecording() {
+      if (!isRecording) startRecording();
+      else stopRecording();
+    }
+
+    async function startRecording() {
+      try {
+        if (!navigator.mediaDevices) {
+          alert('请使用 http://localhost:8000 访问');
+          return;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { sampleRate: 16000, channelCount: 1 } });
+        const mimeType = MediaRecorder.isTypeSupported('audio/wav') ? 'audio/wav' : 'audio/webm';
+        mediaRecorder = new MediaRecorder(stream, { mimeType });
+        audioChunks = [];
+        mediaRecorder.ondataavailable = (event) => { audioChunks.push(event.data); };
+        mediaRecorder.onstop = async () => {
+          const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+          await sendAudio(audioBlob);
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        document.getElementById('recordBtn').textContent = '⏹️';
+      } catch (error) {
+        alert('无法访问麦克风：' + error.message);
+      }
+    }
+
+    function stopRecording() {
+      if (mediaRecorder && isRecording) {
+        mediaRecorder.stop();
+        mediaRecorder.stream.getTracks().forEach(track => track.stop());
+        isRecording = false;
+        document.getElementById('recordBtn').textContent = '🎤';
+      }
+    }
+
+    async function sendAudio(audioBlob) {
+      const formData = new FormData();
+      formData.append('file', audioBlob, 'audio.webm');
+      try {
+        const response = await fetch(`${API_URL}/api/speaking/speech-to-text`, { method: 'POST', body: formData });
+        const result = await response.json();
+        if (result.success) {
+          const text = result.data.text;
+          addMessage('user', text);
+          const chatResponse = await fetch(`${API_URL}/api/speaking/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ user_id: userId, message: text, level: 'intermediate' })
+          });
+          const chatResult = await chatResponse.json();
+          if (chatResult.success) {
+            addMessage('ai', chatResult.data.response);
+            await playTextAsSpeech(chatResult.data.response);
+          }
+        }
+      } catch (error) {
+        alert('语音识别失败：' + error.message);
+      }
+    }
+
+    async function playTextAsSpeech(text) {
+      try {
+        const response = await fetch(`${API_URL}/api/speaking/text-to-speech`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text })
+        });
+        const result = await response.json();
+        if (result.success) {
+          const audio = new Audio('data:audio/wav;base64,' + result.data.audio);
+          audio.play();
+        }
+      } catch (error) {
+        console.error('语音播放失败：', error);
+      }
+    }
+
+    async function sendMessage() {
+      const message = document.getElementById('message').value;
+      if (!message.trim()) return;
+      addMessage('user', message);
+      document.getElementById('message').value = '';
+
+      const response = await fetch(`${API_URL}/api/speaking/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, message, level: 'intermediate' })
+      });
+      const result = await response.json();
+      if (result.success) {
+        addMessage('ai', result.data.response);
+        await playTextAsSpeech(result.data.response);
+      }
+    }
+
+    window.onload = () => addMessage('ai', "Hello! I'm your English speaking partner. Let's practice together!");
+  </script>
+</body>
+</html>
