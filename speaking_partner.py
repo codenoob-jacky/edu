@@ -1,5 +1,5 @@
 from langchain_community.chat_models import ChatTongyi
-from langchain.schema import SystemMessage, HumanMessage, AIMessage
+from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from pydantic import BaseModel, Field
 from typing import List
 import os
