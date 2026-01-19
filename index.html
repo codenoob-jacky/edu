@@ -69,7 +69,10 @@
   </div>
 
   <script>
-    const API_URL = 'http://localhost:8000';
+    // 自动检测 API 地址：本地开发用 localhost，部署后用当前域名
+    const API_URL = window.location.hostname === 'localhost' 
+      ? 'http://localhost:8000' 
+      : window.location.origin;
     const userId = 'user_' + Math.random().toString(36).substr(2, 9);
     let currentTab = 'speaking';
     let mediaRecorder;
