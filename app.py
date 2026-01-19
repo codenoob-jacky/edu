@@ -221,7 +221,7 @@ async def health_check():
 # 前端页面
 @app.get("/")
 async def read_index():
-    return FileResponse(r"C:\Users\jackyhxu\OneDrive - Deloitte (CN)\Desktop\test _api\edu\index.html")
+    return FileResponse("./index.html")
 
 if __name__ == "__main__":
     import uvicorn
